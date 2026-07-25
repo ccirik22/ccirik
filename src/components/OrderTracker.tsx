@@ -44,6 +44,23 @@ export function OrderTracker({
           Merhaba {order.fullName}. Bu sayfa giriş gerektirmez — linkini sakla.
         </p>
 
+        {(order.status === "REFUNDED" || order.status === "CANCELLED") && (
+          <div className="mt-6 border border-danger/40 bg-danger/10 p-4">
+            <p className="font-[family-name:var(--font-syne)] text-lg text-danger">Sipariş iptal edildi</p>
+            <p className="mt-2 text-sm text-bone-dim">
+              {latestRefundDetail(order.events) || "Ödemen iade sürecine alındı."}
+            </p>
+          </div>
+        )}
+        {order.status === "PARTIALLY_REFUNDED" && (
+          <div className="mt-6 border border-danger/40 bg-danger/10 p-4">
+            <p className="font-[family-name:var(--font-syne)] text-lg text-danger">Kısmi iade yapıldı</p>
+            <p className="mt-2 text-sm text-bone-dim">
+              {latestRefundDetail(order.events) || "Siparişinin bir kısmı iade edildi."}
+            </p>
+          </div>
+        )}
+
         <div className="mt-8">
           <h2 className="mb-4 text-xs uppercase tracking-wider text-mute">Timeline</h2>
           <OrderTimeline events={order.events} status={order.status} />
@@ -119,4 +136,9 @@ export function OrderTracker({
       </aside>
     </div>
   );
+}
+
+function latestRefundDetail(events: OrderEvent[]) {
+  const refund = [...events].reverse().find((e) => e.type === "refund" || e.type === "cancelled");
+  return refund?.detail || null;
 }

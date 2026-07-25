@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAdminSession } from "@/lib/auth";
+import { getAdminSession, signOrderLink } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { stripe } from "@/lib/stripe";
+import { sendRefundEmail } from "@/lib/email";
+import { formatTry } from "@/lib/money";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -12,12 +14,15 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params;
   const body = await req.json();
   const amountTry = Number(body.amountTry);
-  const reason = body.reason as string | undefined;
+  const reason = (body.reason as string | undefined)?.trim() || "";
   const orderItemId = body.orderItemId as string | undefined;
   const quantity = body.quantity ? Number(body.quantity) : undefined;
 
   if (!amountTry || amountTry <= 0) {
     return NextResponse.json({ error: "Tutar geçersiz" }, { status: 400 });
+  }
+  if (!reason) {
+    return NextResponse.json({ error: "İade nedeni zorunlu" }, { status: 400 });
   }
 
   const order = await prisma.order.findUnique({
@@ -40,12 +45,15 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     metadata: { orderId: order.id, orderNumber: order.orderNumber },
   });
 
+  const newTotal = already + amountTry;
+  const fullRefund = newTotal >= order.totalTry;
+
   await prisma.$transaction(async (tx) => {
     await tx.refund.create({
       data: {
         orderId: order.id,
         amountTry,
-        reason: reason || null,
+        reason,
         stripeRefundId: refund.id,
       },
     });
@@ -60,11 +68,10 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       }
     }
 
-    const newTotal = already + amountTry;
     await tx.order.update({
       where: { id: order.id },
       data: {
-        status: newTotal >= order.totalTry ? "REFUNDED" : "PARTIALLY_REFUNDED",
+        status: fullRefund ? "REFUNDED" : "PARTIALLY_REFUNDED",
       },
     });
 
@@ -72,8 +79,10 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       data: {
         orderId: order.id,
         type: "refund",
-        title: newTotal >= order.totalTry ? "Tam iade" : "Kısmi iade",
-        detail: `${(amountTry / 100).toFixed(2)} TRY · ${reason || ""}`.trim(),
+        title: fullRefund ? "Sipariş iptal edildi / iade" : "Kısmi iade",
+        detail: fullRefund
+          ? `Neden: ${reason} · İade: ${formatTry(amountTry)}`
+          : `Neden: ${reason} · İade: ${formatTry(amountTry)}`,
       },
     });
 
@@ -81,10 +90,24 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       data: {
         orderId: order.id,
         eventType: "refund.created",
-        payload: { id: refund.id, amount: amountTry },
+        payload: { id: refund.id, amount: amountTry, reason },
         success: true,
       },
     });
+  });
+
+  const signed = await signOrderLink(order.accessToken);
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const trackUrl = `${appUrl}/siparis/${order.accessToken}?s=${encodeURIComponent(signed)}`;
+
+  await sendRefundEmail({
+    to: order.email,
+    orderNumber: order.orderNumber,
+    fullName: order.fullName,
+    amountTry,
+    reason,
+    fullRefund,
+    trackUrl,
   });
 
   return NextResponse.json({ ok: true });

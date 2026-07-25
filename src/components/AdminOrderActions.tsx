@@ -43,6 +43,10 @@ export function AdminOrderActions({
   }
 
   async function refund() {
+    if (!reason.trim()) {
+      setMsg("İade nedeni zorunlu.");
+      return;
+    }
     setLoading(true);
     setMsg("");
     const res = await fetch(`/api/admin/orders/${orderId}/refund`, {
@@ -52,12 +56,12 @@ export function AdminOrderActions({
         amountTry: Math.round(parseFloat(refundAmount) * 100),
         orderItemId: refundItemId || undefined,
         quantity: parseInt(refundQty, 10) || undefined,
-        reason,
+        reason: reason.trim(),
       }),
     });
     const data = await res.json();
     setLoading(false);
-    setMsg(res.ok ? "İade işlendi." : data.error || "Hata");
+    setMsg(res.ok ? "İade işlendi, müşteriye mail gönderildi." : data.error || "Hata");
     if (res.ok) router.refresh();
   }
 
@@ -129,12 +133,13 @@ export function AdminOrderActions({
           </div>
           <input
             className="input"
-            placeholder="İade nedeni"
+            placeholder="İade nedeni (zorunlu)"
+            required
             value={reason}
             onChange={(e) => setReason(e.target.value)}
           />
-          <button className="btn btn-ghost" disabled={loading} onClick={refund}>
-            Stripe ile iade et
+          <button className="btn btn-ghost" disabled={loading || !reason.trim()} onClick={refund}>
+            İade et & müşteriye mail at
           </button>
         </div>
       )}

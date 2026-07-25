@@ -117,3 +117,53 @@ export async function sendShippingEmail(data: {
     html,
   });
 }
+
+export async function sendRefundEmail(data: {
+  to: string;
+  orderNumber: string;
+  fullName: string;
+  amountTry: number;
+  reason?: string | null;
+  fullRefund: boolean;
+  trackUrl: string;
+}) {
+  const when = new Intl.DateTimeFormat("tr-TR", {
+    dateStyle: "long",
+    timeStyle: "short",
+    timeZone: "Europe/Istanbul",
+  }).format(new Date());
+
+  const reasonText = data.reason?.trim()
+    ? data.reason.trim()
+    : "Belirtilmedi";
+
+  const headline = data.fullRefund ? "Siparişin iptal edildi" : "Kısmi iade yapıldı";
+  const body = data.fullRefund
+    ? `Merhaba ${data.fullName}, ${when} itibarıyla <strong style="color:#efe9dc">${data.orderNumber}</strong> numaralı siparişini iptal ettik ve ödemeni iade sürecine aldık.`
+    : `Merhaba ${data.fullName}, ${when} itibarıyla <strong style="color:#efe9dc">${data.orderNumber}</strong> numaralı siparişinden kısmi iade yapıldı.`;
+
+  const html = `
+  <div style="font-family:Georgia,serif;background:#0c100e;color:#efe9dc;padding:32px">
+    <div style="max-width:560px;margin:0 auto;background:#141a16;border:1px solid #2a332c;padding:28px">
+      <p style="letter-spacing:0.2em;font-size:12px;color:#d4f34a;margin:0 0 8px">CCIRIK</p>
+      <h1 style="font-size:26px;margin:0 0 12px;font-weight:500">${headline}</h1>
+      <p style="margin:0 0 20px;line-height:1.5;color:#c9c2b2">${body}</p>
+      <p style="margin:0 0 8px;color:#c9c2b2"><strong style="color:#efe9dc">İade tutarı:</strong> ${formatTry(data.amountTry)}</p>
+      <p style="margin:0 0 24px;line-height:1.5;color:#c9c2b2"><strong style="color:#efe9dc">Neden:</strong> ${reasonText}</p>
+      <p style="margin:0 0 28px;line-height:1.5;font-size:13px;color:#8a8478">
+        İade, ödeme yönteme göre birkaç iş günü içinde yansır. Durumu sipariş takip sayfandan da görebilirsin.
+      </p>
+      <a href="${data.trackUrl}" style="display:inline-block;background:#d4f34a;color:#0c100e;text-decoration:none;padding:14px 22px;font-weight:600">
+        Sipariş durumunu gör
+      </a>
+    </div>
+  </div>`;
+
+  return sendMail({
+    to: data.to,
+    subject: data.fullRefund
+      ? `CCIRIK · Sipariş iptal edildi (${data.orderNumber})`
+      : `CCIRIK · Kısmi iade (${data.orderNumber})`,
+    html,
+  });
+}
